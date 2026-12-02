@@ -32,6 +32,9 @@ class _ChatSession {
   String bahan;
   final String alergi;
   DateTime waktu;
+
+  /// Waktu permintaan ini dikirim (dipakai untuk mencocokkan riwayat saat pemulihan).
+  final DateTime startedAt;
   final bool isDetail;
   bool isLoading;
   String? error;
@@ -45,7 +48,8 @@ class _ChatSession {
     this.isLoading = true,
     this.error,
     this.menu,
-  }) : waktu = waktu ?? DateTime.now();
+  })  : waktu = waktu ?? DateTime.now(),
+        startedAt = DateTime.now();
 }
 
 // ================= STATE =================
@@ -86,6 +90,11 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
     'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
     'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
   ];
+
+  // Pemulihan hasil dari riwayat kalau request terputus/timeout:
+  // backend biasanya tetap menyelesaikan & menyimpan hasilnya.
+  static const int _recoverAttempts = 4;
+  static const Duration _recoverGap = Duration(seconds: 5);
 
   final _alergiC = TextEditingController();
   final _bahanC = TextEditingController();
@@ -264,6 +273,40 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
       ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  // ================= PARSER MULTI-MENU (SESUAI PEMISAH "---" DI BACKEND) =================
+  List<AiMenu> _extractMenus(AiMenu menu) {
+    final raw = menu.mentah.trim();
+    if (raw.isEmpty) return [menu];
+
+    // Pisahkan berdasarkan garis "---" atau sebelum "Nama Menu:" kedua
+    final partsByDivider = raw
+        .split(RegExp(r'\n\s*---\s*\n|^---\s*\n|\n\s*---$', multiLine: true))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+    final blocks = <String>[];
+    for (final part in partsByDivider) {
+      final matches = RegExp(r'(?=Nama Menu:)', caseSensitive: false)
+          .allMatches(part)
+          .map((m) => m.start)
+          .toList();
+      if (matches.length > 1) {
+        for (int i = 0; i < matches.length; i++) {
+          final start = matches[i];
+          final end = i + 1 < matches.length ? matches[i + 1] : part.length;
+          final chunk = part.substring(start, end).trim();
+          if (chunk.isNotEmpty) blocks.add(chunk);
+        }
+      } else {
+        blocks.add(part);
+      }
+    }
+
+    if (blocks.length <= 1) return [menu];
+    return blocks.map((b) => AiMenu.parse(b)).toList();
+  }
+
   // ================= DATA DARI BACKEND =================
 
   Future<void> _syncAnak() async {
@@ -422,6 +465,49 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
     });
   }
 
+  // ---------- Pemulihan dari riwayat saat request terputus ----------
+
+  /// True kalau pesan error menandakan masalah koneksi/timeout (bukan penolakan
+  /// dari server seperti 400/403/503 dengan pesan jelas).
+  bool _isConnectionError(String? msg) {
+    final m = (msg ?? '').toLowerCase();
+    return m.contains('terhubung') ||
+        m.contains('koneksi') ||
+        m.contains('timeout') ||
+        m.contains('timed out') ||
+        m.contains('waktu');
+  }
+
+  /// Cari hasil yang sudah disimpan backend untuk permintaan ini.
+  /// Backend tetap menyelesaikan & menyimpan hasil walau FE sudah menyerah,
+  /// jadi cek riwayat beberapa kali (dengan jeda) sebelum menampilkan error.
+  Future<AiHistoryItem?> _recoverFromHistory(
+    _ChatSession session,
+    int babyId,
+  ) async {
+    final cari = session.bahan.trim().toLowerCase();
+    final batas = session.startedAt.subtract(const Duration(seconds: 30));
+
+    for (int attempt = 0; attempt < _recoverAttempts; attempt++) {
+      if (attempt > 0) await Future.delayed(_recoverGap);
+      if (!mounted) return null;
+
+      final allowedIds = await _fetchAllowedHistoryIdsForChild(babyId);
+      final r = await AiService.riwayat();
+      if (r.error != null) continue;
+
+      // data dari backend terurut terbaru dulu
+      for (final h in r.items) {
+        if (!allowedIds.contains(h.id)) continue;
+        if (h.bahan.trim().toLowerCase() != cari) continue;
+        final t = h.createdAt;
+        if (t != null && t.isBefore(batas)) continue; // riwayat lama
+        return h;
+      }
+    }
+    return null;
+  }
+
   Future<void> _requestAI(_ChatSession session) async {
     final babyId = await _resolveBabyId();
     if (!mounted) return;
@@ -441,6 +527,24 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
       alergi: session.alergi,
     );
     if (!mounted) return;
+
+    // Request terputus/timeout -> cek riwayat dulu sebelum menampilkan error
+    if (result.error != null && _isConnectionError(result.error)) {
+      final recovered = await _recoverFromHistory(session, babyId);
+      if (!mounted) return;
+
+      if (recovered != null) {
+        setState(() {
+          session.isLoading = false;
+          session.error = null;
+          session.menu = recovered.menu;
+          session.waktu = recovered.createdAt ?? DateTime.now();
+        });
+        _scrollToBottomDelayed();
+        _loadHistory();
+        return;
+      }
+    }
 
     setState(() {
       session.isLoading = false;
@@ -1331,8 +1435,39 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
     );
   }
 
+  Widget _buildSingleMenuBlock(AiMenu item) {
+    if (!item.terbaca) {
+      return _paragraph(item.mentah);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (item.nama.isNotEmpty) _sectionTitle(item.nama),
+
+        if (item.bahan.isNotEmpty) ...[
+          _sectionTitle('Bahan-bahan'),
+          ...item.bahan.map(_bullet),
+        ],
+
+        if (item.langkah.isNotEmpty) ...[
+          _sectionTitle('Cara Membuat'),
+          for (int i = 0; i < item.langkah.length; i++)
+            _paragraph('${i + 1}. ${item.langkah[i]}'),
+        ],
+
+        if (item.tips.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _sectionTitle('Tips Penting'),
+          ...item.tips.map(_bullet),
+        ],
+      ],
+    );
+  }
+
   Widget _buildMenuView(_ChatSession session) {
     final menu = session.menu!;
+    final menus = _extractMenus(menu);
     final formattedBahan = _formatBahan(session.bahan);
 
     final statusText = (_kondisi ?? '').trim().isEmpty
@@ -1371,28 +1506,14 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
         ),
         const SizedBox(height: 16),
 
-        if (menu.terbaca) ...[
-          if (menu.nama.isNotEmpty) _sectionTitle(menu.nama),
-
-          if (menu.bahan.isNotEmpty) ...[
-            _sectionTitle('Bahan-bahan'),
-            ...menu.bahan.map(_bullet),
+        for (int i = 0; i < menus.length; i++) ...[
+          _buildSingleMenuBlock(menus[i]),
+          if (i < menus.length - 1) ...[
+            const SizedBox(height: 24),
+            const Divider(color: Color(0xFFEAEAEA), thickness: 1),
+            const SizedBox(height: 8),
           ],
-
-          if (menu.langkah.isNotEmpty) ...[
-            _sectionTitle('Cara Membuat'),
-            for (int i = 0; i < menu.langkah.length; i++)
-              _paragraph('${i + 1}. ${menu.langkah[i]}'),
-          ],
-
-          if (menu.tips.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            _sectionTitle('Tips Penting'),
-            ...menu.tips.map(_bullet),
-          ],
-        ] else
-          // format jawaban tidak dikenali -> tampilkan apa adanya
-          _paragraph(menu.mentah),
+        ],
 
         const SizedBox(height: 40),
       ],
