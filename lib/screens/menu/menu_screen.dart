@@ -26,6 +26,7 @@ class _MenuData {
   final String badge;
   final List<String> ingredients;
   final bool isNew;
+  final String? calories; // kalori dari input kader (null jika belum diisi)
 
   const _MenuData({
     this.id,
@@ -34,6 +35,7 @@ class _MenuData {
     required this.badge,
     required this.ingredients,
     this.isNew = false,
+    this.calories,
   });
 }
 
@@ -81,7 +83,6 @@ class _MenuScreenState extends State<MenuScreen> {
       imagePath: 'assets/images/pepaya-lumat.png',
       badge: '6 Bulan',
       ingredients: ['Buah'],
-      isNew: true,
     ),
     _MenuData(
       title: 'Telur Santan Pisang',
@@ -163,6 +164,18 @@ class _MenuScreenState extends State<MenuScreen> {
     return '$s Bulan';
   }
 
+  // Format kalori dari input kader (sama dengan yang tampil di Detail Nutrisi).
+  // Mengembalikan null jika kosong / 0 agar kartu tidak menampilkan angka palsu.
+  String? _formatCalories(dynamic raw) {
+    if (raw == null) return null;
+    final s = raw.toString().trim().replaceAll(',', '.');
+    if (s.isEmpty) return null;
+    final cleaned = s.replaceAll(RegExp(r'[^0-9.]'), '');
+    final n = double.tryParse(cleaned);
+    if (n == null || n <= 0) return null;
+    return n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(1);
+  }
+
   int? _hitungBulanUsia(dynamic rawBirthDate) {
     if (rawBirthDate == null) return null;
     final str = rawBirthDate.toString().trim();
@@ -227,6 +240,19 @@ class _MenuScreenState extends State<MenuScreen> {
     return const [];
   }
 
+  // Menu dianggap "baru" selama 7 hari sejak tanggal dibuat.
+  static const int _newMenuDays = 7;
+
+  bool? _isCreatedWithinNewPeriod(dynamic rawCreatedAt) {
+    if (rawCreatedAt == null) return null;
+    final str = rawCreatedAt.toString().trim();
+    if (str.isEmpty) return null;
+    final created = DateTime.tryParse(str);
+    if (created == null) return null;
+    final age = DateTime.now().difference(created.toLocal());
+    return age < const Duration(days: _newMenuDays);
+  }
+
   _MenuData _mapRecipe(Map<String, dynamic> map, {String? overrideBadge}) {
     final nestedRecipe = map['recipe'] is Map ? Map<String, dynamic>.from(map['recipe'] as Map) : (map['Recipe'] is Map ? Map<String, dynamic>.from(map['Recipe'] as Map) : <String, dynamic>{});
     final id = _parseId(map['id'] ?? map['recipe_id'] ?? map['recipeId'] ?? nestedRecipe['id'] ?? nestedRecipe['recipe_id']);
@@ -234,8 +260,14 @@ class _MenuScreenState extends State<MenuScreen> {
     final imagePath = _pickRecipeImage(map.isNotEmpty ? map : nestedRecipe, title);
     final badge = overrideBadge ?? _formatBadge(map['age_category'] ?? map['ageCategory'] ?? map['badge'] ?? nestedRecipe['age_category'] ?? nestedRecipe['badge']);
     final ingredients = _extractIngredients(map.containsKey('ingredients') || map.containsKey('bahan') ? map : nestedRecipe);
-    final isNew = map['is_new'] == true || map['isNew'] == true || nestedRecipe['is_new'] == true;
-    return _MenuData(id: id, title: title, imagePath: imagePath, badge: badge, ingredients: ingredients, isNew: isNew);
+    final createdAtRaw = map['created_at'] ?? map['createdAt'] ?? nestedRecipe['created_at'] ?? nestedRecipe['createdAt'];
+    final isNew = _isCreatedWithinNewPeriod(createdAtRaw) ??
+        (map['is_new'] == true || map['isNew'] == true || nestedRecipe['is_new'] == true);
+    // Kalori yang diinput kader (kolom `calories` di tabel recipes)
+    final calories = _formatCalories(
+      map['calories'] ?? map['kalori'] ?? nestedRecipe['calories'] ?? nestedRecipe['kalori'],
+    );
+    return _MenuData(id: id, title: title, imagePath: imagePath, badge: badge, ingredients: ingredients, isNew: isNew, calories: calories);
   }
 
   List<_MenuData> _parseRecipeList(dynamic rawList, {String? overrideBadge}) {
@@ -531,6 +563,7 @@ class _MenuScreenState extends State<MenuScreen> {
         badge: m.badge,
         hasBorder: border,
         isNew: m.isNew,
+        calories: m.calories, // kalori asli dari input kader
         borderColor: textGrey,
         onTap: () => _go(
           DetailResepScreen(

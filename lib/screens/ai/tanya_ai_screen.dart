@@ -61,7 +61,7 @@ class TanyaAiScreen extends StatefulWidget {
   /// Dipakai kalau layar dibuka dari Riwayat (mencocokkan riwayat lewat bahan)
   final String? initialBahan;
 
-  /// Dipakai kalau id riwayat diketahui (lebih tepat daripada initialBahan)
+  /// Dipakai kalau id riwayat (id obrolan) diketahui (lebih tepat daripada initialBahan)
   final int? initialHistoryId;
 
   const TanyaAiScreen({
@@ -104,13 +104,17 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
 
   final List<_ChatSession> _chatHistory = [];
 
+  /// id obrolan di backend. null = obrolan baru (dibuat backend saat AI menjawab pertama kali).
+  /// Selama masih satu chat, semua bahan baru dikirim dengan id ini -> satu riwayat.
+  int? _conversationId;
+
   // Data anak dari backend
   int? _babyId;
   String? _babyError;
   String? _kondisi; // normal / berisiko / stunting
   String _umur = ''; // umur yang tampil (diselaraskan dengan Home)
 
-  // Riwayat dari backend
+  // Riwayat dari backend (satu item = satu obrolan)
   List<AiHistoryItem> _history = [];
   bool _historyLoading = false;
   String? _historyError;
@@ -141,10 +145,11 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
       _step = _AiStep.formEmpty;
     }
 
-    // 2) Kalau dibuka dari Riwayat -> langsung tampilkan detail riwayat
+    // 2) Kalau dibuka dari Riwayat -> langsung tampilkan seluruh obrolan
     final init = widget.initialBahan?.trim() ?? '';
     if (init.isNotEmpty || widget.initialHistoryId != null) {
       _openedFromHistory = true;
+      _conversationId = widget.initialHistoryId;
       _alergiFinal = widget.child.alergi;
       _alergiC.text = widget.child.alergi;
       final session = _ChatSession(
@@ -425,44 +430,78 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
     _historyTick.value++;
   }
 
-  // Memuat detail riwayat saat layar dibuka dari halaman Riwayat
+  /// Susun sesi obrolan dari seluruh pesan di satu obrolan.
+  List<_ChatSession> _sessionsDariObrolan(AiHistoryItem item) {
+    if (item.messages.isEmpty) {
+      return [
+        _ChatSession(
+          bahan: item.bahan,
+          alergi: _alergiFinal,
+          waktu: item.createdAt,
+          isDetail: true,
+          isLoading: false,
+          menu: item.menu,
+        ),
+      ];
+    }
+    return item.messages
+        .map((m) => _ChatSession(
+              bahan: m.bahan,
+              alergi: _alergiFinal,
+              waktu: m.createdAt,
+              isDetail: true,
+              isLoading: false,
+              menu: m.menu,
+            ))
+        .toList();
+  }
+
+  // Memuat seluruh obrolan (semua pesan) saat dibuka dari Riwayat
   Future<void> _loadInitial(_ChatSession session) async {
     AiHistoryItem? item;
     String? error;
 
-    if (widget.initialHistoryId != null) {
-      final r = await AiService.detailRiwayat(widget.initialHistoryId!);
-      item = r.item;
-      error = r.error;
-    } else {
+    int? convId = _conversationId ?? widget.initialHistoryId;
+
+    // Tidak ada id -> cari obrolan lewat judul/bahan
+    if (convId == null) {
       final babyId = await _resolveBabyId();
       final allowedIds = await _fetchAllowedHistoryIdsForChild(babyId);
       final r = await AiService.riwayat();
       error = r.error;
-      final filteredItems = r.items
-          .where((h) => allowedIds.contains(h.id))
-          .toList();
+      final filteredItems =
+          r.items.where((h) => allowedIds.contains(h.id)).toList();
       final cari = session.bahan.trim().toLowerCase();
       for (final h in filteredItems) {
         if (h.bahan.trim().toLowerCase() == cari) {
-          item = h; // riwayat terbaru yang bahannya sama
+          convId = h.id; // obrolan terbaru yang judulnya sama
           break;
         }
       }
       if (r.error == null) _history = filteredItems;
     }
 
+    if (convId != null) {
+      final r = await AiService.detailRiwayat(convId);
+      item = r.item;
+      error = r.error;
+    }
+
     if (!mounted) return;
+    if (!_chatHistory.contains(session)) return; // user sudah pindah chat
+
     setState(() {
-      session.isLoading = false;
       if (item != null) {
-        session.bahan = item.bahan;
-        session.menu = item.menu;
-        if (item.createdAt != null) session.waktu = item.createdAt!;
+        _conversationId = item.id;
+        _chatHistory
+          ..clear()
+          ..addAll(_sessionsDariObrolan(item));
       } else {
+        session.isLoading = false;
         session.error = error ?? 'Riwayat pencarian tidak ditemukan.';
       }
     });
+    if (item != null) _scrollToBottomDelayed();
   }
 
   // ---------- Pemulihan dari riwayat saat request terputus ----------
@@ -478,14 +517,26 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
         m.contains('waktu');
   }
 
+  String _norm(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  // Judul obrolan dari backend dipotong 60 karakter + "..."
+  bool _judulCocok(String judul, String bahanNorm) {
+    final j = _norm(judul);
+    if (j == bahanNorm) return true;
+    if (j.endsWith('...')) {
+      return bahanNorm.startsWith(j.substring(0, j.length - 3).trimRight());
+    }
+    return false;
+  }
+
   /// Cari hasil yang sudah disimpan backend untuk permintaan ini.
   /// Backend tetap menyelesaikan & menyimpan hasil walau FE sudah menyerah,
   /// jadi cek riwayat beberapa kali (dengan jeda) sebelum menampilkan error.
-  Future<AiHistoryItem?> _recoverFromHistory(
+  Future<AiMessage?> _recoverFromHistory(
     _ChatSession session,
     int babyId,
   ) async {
-    final cari = session.bahan.trim().toLowerCase();
+    final cari = _norm(session.bahan);
     final batas = session.startedAt.subtract(const Duration(seconds: 30));
 
     for (int attempt = 0; attempt < _recoverAttempts; attempt++) {
@@ -496,14 +547,33 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
       final r = await AiService.riwayat();
       if (r.error != null) continue;
 
-      // data dari backend terurut terbaru dulu
+      // data dari backend terurut terbaru dulu (berdasarkan aktivitas terakhir)
+      AiHistoryItem? target;
       for (final h in r.items) {
         if (!allowedIds.contains(h.id)) continue;
-        if (h.bahan.trim().toLowerCase() != cari) continue;
+        if (_conversationId != null) {
+          if (h.id != _conversationId) continue;
+        } else if (!_judulCocok(h.bahan, cari)) {
+          continue;
+        }
         final t = h.createdAt;
-        if (t != null && t.isBefore(batas)) continue; // riwayat lama
-        return h;
+        if (t != null && t.isBefore(batas)) continue; // obrolan lama
+        target = h;
+        break;
       }
+      if (target == null) continue;
+
+      final d = await AiService.detailRiwayat(target.id);
+      final detail = d.item;
+      if (detail == null || detail.messages.isEmpty) continue;
+
+      final last = detail.messages.last;
+      if (_norm(last.bahan) != cari) continue; // pesan terakhir bukan permintaan ini
+      final tLast = last.createdAt;
+      if (tLast != null && tLast.isBefore(batas)) continue;
+
+      _conversationId = target.id;
+      return last;
     }
     return null;
   }
@@ -525,6 +595,7 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
       babyId: babyId,
       bahan: session.bahan,
       alergi: session.alergi,
+      conversationId: _conversationId, // null = obrolan baru, terisi = lanjut obrolan yang sama
     );
     if (!mounted) return;
 
@@ -553,6 +624,11 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
       } else {
         session.menu = AiMenu.parse(result.text ?? '');
         session.waktu = DateTime.now();
+
+        // simpan id obrolan supaya bahan berikutnya masuk ke riwayat yang sama
+        if (result.conversationId != null) {
+          _conversationId = result.conversationId;
+        }
 
         // kondisi dari AI hanya dipakai kalau kondisi dari Home/backend belum ada
         final k = result.kondisi;
@@ -588,11 +664,14 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
       _snack(error);
       return;
     }
+    // obrolan yang sedang terbuka dihapus -> pesan berikutnya jadi obrolan baru
+    if (_conversationId == item.id) _conversationId = null;
     _history = _history.where((e) => e.id != item.id).toList();
     _historyTick.value++;
   }
 
   // ================= DETAIL =================
+  // Buka satu obrolan dari panel riwayat (menampilkan seluruh pesannya)
   void _openDetail(AiHistoryItem item) {
     FocusScope.of(context).unfocus();
     _bahanC.clear();
@@ -600,23 +679,26 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
     final alergi =
         _alergiFinal.isNotEmpty ? _alergiFinal : widget.child.alergi;
 
+    final session = _ChatSession(
+      bahan: item.bahan,
+      alergi: alergi,
+      waktu: item.createdAt,
+      isDetail: true,
+      isLoading: true,
+    );
+
     setState(() {
       _alergiFinal = alergi;
       _alergiC.text = alergi;
+      _conversationId = item.id; // lanjutan chat akan masuk ke obrolan ini
       _chatHistory
         ..clear()
-        ..add(_ChatSession(
-          bahan: item.bahan,
-          alergi: alergi,
-          waktu: item.createdAt,
-          isDetail: true,
-          isLoading: false,
-          menu: item.menu,
-        ));
+        ..add(session);
       _step = _AiStep.detail;
       _openedFromHistory = false; // buka dari panel riwayat internal
+      _showScrollDown = false;
     });
-    _scrollToBottomDelayed();
+    _loadInitial(session);
   }
 
   void _closeDetail() {
@@ -630,6 +712,7 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
     }
 
     setState(() {
+      _conversationId = null;
       _step =
           _alergiFinal.isNotEmpty ? _AiStep.formFilled : _AiStep.formEmpty;
       _chatHistory.clear();
@@ -655,6 +738,7 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
 
     setState(() {
       _alergiFinal = alergi;
+      _conversationId = null; // obrolan baru
       _chatHistory
         ..clear()
         ..add(newSession);
@@ -711,7 +795,7 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
     });
 
     _scrollToBottomDelayed();
-    _requestAI(newSession);
+    _requestAI(newSession); // memakai _conversationId yang sama -> tetap satu riwayat
   }
 
   void _newChat() {
@@ -720,6 +804,7 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
       _bahanC.clear();
       _chatHistory.clear();
       _openedFromHistory = false;
+      _conversationId = null; // obrolan baru = riwayat baru
 
       final savedAlergi = _alergiFinal.isNotEmpty
           ? _alergiFinal
@@ -740,6 +825,7 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
       _step = _AiStep.formEmpty;
       _chatHistory.clear();
       _openedFromHistory = false;
+      _conversationId = null; // chat dimulai ulang
     });
   }
 
@@ -952,6 +1038,10 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
         ...items.map((item) {
           return Builder(
             builder: (itemCtx) {
+              // satu item = satu obrolan; kalau berisi banyak pesan tampilkan jumlahnya
+              final subtitle = item.messageCount > 1
+                  ? '${item.menuTitle} • ${item.messageCount} pesan'
+                  : item.menuTitle;
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
@@ -976,7 +1066,7 @@ class _TanyaAiScreenState extends State<TanyaAiScreen> {
                     ),
                     const SizedBox(height: 7),
                     Text(
-                      item.menuTitle,
+                      subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: google_fonts.GoogleFonts.inter(

@@ -7,13 +7,19 @@ import '../core/network/api_exception.dart';
 import '../screens/menu/detail_resep_screen.dart';
 import '../utils/responsive.dart';
 import 'recipe_store.dart';
-import 'child_store.dart'; // 👈 TAMBAHKAN IMPORT INI
+import 'child_store.dart';
 
 class MenuRecommendationCard extends StatelessWidget {
   final int? recipeId;
   final String title;
   final String imagePath;
   final String badge;
+
+  /// Kalori dari input kader (angka saja, contoh: "270").
+  /// Jika null, kartu menampilkan [caloriesText].
+  final String? calories;
+
+  /// Teks cadangan jika [calories] kosong (tidak lagi memakai angka palsu 320).
   final String caloriesText;
 
   /// Kalau kosong, kartu langsung membuka halaman detail resep.
@@ -29,7 +35,8 @@ class MenuRecommendationCard extends StatelessWidget {
     required this.title,
     required this.imagePath,
     required this.badge,
-    this.caloriesText = '320 kkal',
+    this.calories,
+    this.caloriesText = '- kkal',
     this.onTap,
     this.hasBorder = true,
     this.isNew = false,
@@ -44,10 +51,17 @@ class MenuRecommendationCard extends StatelessWidget {
   static const Color _gradTop     = Color(0xFFE76D73);
   static const Color _gradBottom  = Color(0xFFFF8F1F);
 
+  // Teks kalori yang ditampilkan di kartu
+  String get _caloriesLabel {
+    final c = calories?.trim();
+    if (c != null && c.isNotEmpty) return '$c kkal';
+    return caloriesText;
+  }
+
   void _openDetail(BuildContext context) {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => DetailResepScreen(
-        recipeId: recipeId, // 👈 Pastikan recipeId dikirim
+        recipeId: recipeId,
         title: title,
         imagePath: imagePath,
         badge: badge,
@@ -75,15 +89,15 @@ class MenuRecommendationCard extends StatelessWidget {
     try {
       if (nextLiked) {
         await ApiClient.post(
-          '/collection', 
+          '/collection',
           data: {
             'recipeId': recipeId,
             if (babyId != null) 'babyId': babyId,
           },
         );
       } else {
-        final endpoint = babyId != null 
-            ? '/collection/$recipeId?babyId=$babyId' 
+        final endpoint = babyId != null
+            ? '/collection/$recipeId?babyId=$babyId'
             : '/collection/$recipeId';
         await ApiClient.delete(endpoint);
       }
@@ -96,7 +110,7 @@ class MenuRecommendationCard extends StatelessWidget {
       }
       RecipeStore.favorites.value = reverted;
 
-            if (context.mounted) {
+      if (context.mounted) {
         final bottomInset = MediaQuery.of(context).padding.bottom;
 
         ScaffoldMessenger.of(context)
@@ -299,7 +313,7 @@ class MenuRecommendationCard extends StatelessWidget {
           SizedBox(width: context.w(2)),
           Flexible(
             child: Text(
-              caloriesText,
+              _caloriesLabel,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: context.txt(10, h: 12 / 10),

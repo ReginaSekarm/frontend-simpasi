@@ -109,18 +109,35 @@ class AiRecommendResult {
   final String? text;
   final String? kondisi;
   final int? historyId;
+
+  /// id obrolan di backend (dipakai untuk melanjutkan obrolan yang sama)
+  final int? conversationId;
   final String? error;
-  const AiRecommendResult({this.text, this.kondisi, this.historyId, this.error});
+  const AiRecommendResult({
+    this.text,
+    this.kondisi,
+    this.historyId,
+    this.conversationId,
+    this.error,
+  });
 }
 
-class AiHistoryItem {
+// Bahan makanan yang tersedia di rumah: ... (format prompt lama)
+String _bahanDariQuery(String query) {
+  final m = RegExp(r'Bahan makanan yang tersedia di rumah:\s*([^\n]*)').firstMatch(query);
+  final hasil = (m != null ? m.group(1)! : query).trim();
+  return hasil.isEmpty ? '-' : hasil;
+}
+
+// ================= SATU PESAN DALAM OBROLAN =================
+class AiMessage {
   final int id;
   final String bahan;
   final String response;
   final DateTime? createdAt;
   final AiMenu menu;
 
-  const AiHistoryItem({
+  const AiMessage({
     required this.id,
     required this.bahan,
     required this.response,
@@ -128,25 +145,69 @@ class AiHistoryItem {
     required this.menu,
   });
 
-  String get menuTitle => menu.nama.isNotEmpty ? menu.nama : '-';
-
-  // Riwayat lama menyimpan seluruh prompt di kolom query; ambil bagian bahannya saja.
-  // Riwayat baru langsung berisi bahan yang diketik user.
-  static String _bahanDariQuery(String query) {
-    final m = RegExp(r'Bahan makanan yang tersedia di rumah:\s*([^\n]*)').firstMatch(query);
-    final hasil = (m != null ? m.group(1)! : query).trim();
-    return hasil.isEmpty ? '-' : hasil;
-  }
-
-  factory AiHistoryItem.fromJson(Map<String, dynamic> j) {
+  factory AiMessage.fromJson(Map<String, dynamic> j) {
     final query = (j['query'] ?? '').toString();
     final response = (j['response'] ?? '').toString();
+    return AiMessage(
+      id: int.tryParse('${j['id']}') ?? 0,
+      bahan: _bahanDariQuery(query),
+      response: response,
+      createdAt: DateTime.tryParse('${j['created_at'] ?? ''}')?.toLocal(),
+      menu: AiMenu.parse(response),
+    );
+  }
+}
+
+// ================= SATU OBROLAN (RIWAYAT) =================
+// id = id obrolan (bukan id pesan). Satu obrolan bisa berisi banyak pesan.
+class AiHistoryItem {
+  final int id;
+
+  /// Judul obrolan (bahan yang diketik di pesan pertama)
+  final String bahan;
+  final String response;
+  final DateTime? createdAt;
+  final AiMenu menu;
+
+  /// Seluruh pesan di obrolan ini (terisi saat memuat detail)
+  final List<AiMessage> messages;
+  final int messageCount;
+
+  const AiHistoryItem({
+    required this.id,
+    required this.bahan,
+    required this.response,
+    required this.createdAt,
+    required this.menu,
+    this.messages = const [],
+    this.messageCount = 1,
+  });
+
+  String get menuTitle => menu.nama.isNotEmpty ? menu.nama : '-';
+
+  factory AiHistoryItem.fromJson(Map<String, dynamic> j) {
+    final query = (j['title'] ?? j['query'] ?? '').toString();
+    final response = (j['response'] ?? '').toString();
+
+    final messages = <AiMessage>[];
+    final rawMessages = j['messages'];
+    if (rawMessages is List) {
+      for (final m in rawMessages) {
+        if (m is Map) messages.add(AiMessage.fromJson(Map<String, dynamic>.from(m)));
+      }
+    }
+
+    final count = int.tryParse('${j['message_count']}') ??
+        (messages.isNotEmpty ? messages.length : 1);
+
     return AiHistoryItem(
       id: int.tryParse('${j['id']}') ?? 0,
       bahan: _bahanDariQuery(query),
       response: response,
       createdAt: DateTime.tryParse('${j['created_at'] ?? ''}')?.toLocal(),
       menu: AiMenu.parse(response),
+      messages: messages,
+      messageCount: count,
     );
   }
 }
@@ -204,17 +265,23 @@ class AiService {
   }
 
   // POST /ai/recommend-menu
+  // conversationId kosong -> backend membuat obrolan baru
+  // conversationId terisi -> pesan masuk ke obrolan yang sama
   static Future<AiRecommendResult> rekomendasi({
     required int babyId,
     required String bahan,
     String alergi = '',
+    int? conversationId,
   }) async {
     try {
-      final res = await ApiClient.post('/ai/recommend-menu', data: {
+      final body = <String, dynamic>{
         'babyId': babyId,
         'availableIngredients': bahan,
         'allergies': alergi, // string kosong = alergi dihapus
-      });
+      };
+      if (conversationId != null) body['conversationId'] = conversationId;
+
+      final res = await ApiClient.post('/ai/recommend-menu', data: body);
       final data = res['data'];
       if (data is! Map) {
         return const AiRecommendResult(error: 'Respon AI tidak valid.');
@@ -227,13 +294,14 @@ class AiService {
         text: text,
         kondisi: data['conditionStatus']?.toString(),
         historyId: int.tryParse('${data['historyId']}'),
+        conversationId: int.tryParse('${data['conversationId']}'),
       );
     } catch (e) {
       return AiRecommendResult(error: pesanError(e));
     }
   }
 
-  // GET /ai/history
+  // GET /ai/history  (satu item = satu obrolan)
   static Future<AiHistoryResult> riwayat() async {
     try {
       final res = await ApiClient.get('/ai/history');
@@ -249,7 +317,7 @@ class AiService {
     }
   }
 
-  // GET /ai/history/:id
+  // GET /ai/history/:id  (id obrolan, berisi seluruh pesannya)
   static Future<AiHistoryDetailResult> detailRiwayat(int id) async {
     try {
       final res = await ApiClient.get('/ai/history/$id');

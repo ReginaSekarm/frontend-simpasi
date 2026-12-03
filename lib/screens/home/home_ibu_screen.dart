@@ -197,6 +197,18 @@ class _HomeIbuScreenState extends State<HomeIbuScreen> {
     return cat.toLowerCase().contains('bulan') ? cat : '$cat Bulan';
   }
 
+  // Format kalori dari input kader (sama dengan Detail Nutrisi & halaman Menu).
+  // Mengembalikan string kosong jika kosong / 0 agar kartu tidak menampilkan angka palsu.
+  String _formatCalories(dynamic raw) {
+    if (raw == null) return '';
+    final s = raw.toString().trim().replaceAll(',', '.');
+    if (s.isEmpty) return '';
+    final cleaned = s.replaceAll(RegExp(r'[^0-9.]'), '');
+    final n = double.tryParse(cleaned);
+    if (n == null || n <= 0) return '';
+    return n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(1);
+  }
+
   int? _hitungBulanUsia(String tglLahir) {
     try {
       final parts = tglLahir.split('/');
@@ -467,6 +479,7 @@ class _HomeIbuScreenState extends State<HomeIbuScreen> {
           'title': title,
           'imagePath': _pickRecipeImage(r, title),
           'badge': badge,
+          'calories': _formatCalories(r['calories'] ?? r['kalori']),
         });
       }
       return results;
@@ -516,6 +529,7 @@ class _HomeIbuScreenState extends State<HomeIbuScreen> {
               'title': title,
               'imagePath': _pickRecipeImage(r, title),
               'badge': badgeText,
+              'calories': _formatCalories(r['calories'] ?? r['kalori']),
             });
           }
         }
@@ -1486,6 +1500,10 @@ class _HomeIbuScreenState extends State<HomeIbuScreen> {
                         title: menus[i]['title']!,
                         imagePath: menus[i]['imagePath']!,
                         badge: menus[i]['badge']!,
+                        // kalori asli dari input kader
+                        calories: (menus[i]['calories'] ?? '').isEmpty
+                            ? null
+                            : menus[i]['calories'],
                         onTap: () {
                           Navigator.of(context).push(MaterialPageRoute(
                             builder: (_) => DetailResepScreen(
