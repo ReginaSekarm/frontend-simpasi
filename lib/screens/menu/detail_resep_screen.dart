@@ -363,6 +363,13 @@ class _DetailResepScreenState extends State<DetailResepScreen> {
     return true;
   }
 
+  // PERBAIKAN: sebelumnya regex menghapus SEMUA angka di awal baris
+  // (contoh "50 g jagung" -> "g jagung"). Sekarang hanya menghapus
+  // bullet (-, *, •) dan penomoran berformat "1." / "1)" yang diikuti spasi,
+  // sehingga takaran seperti "50 g", "1 sdm", "1.5 kg" tetap utuh.
+  static final RegExp _listPrefixRegex =
+      RegExp(r'^\s*(?:[\-\*\•]+\s*|\d+\s*[\.\)]\s+)');
+
   List<String> _splitLinesOrList(dynamic raw, List<String> fallback) {
     if (raw is List) {
       final list = raw
@@ -377,7 +384,7 @@ class _DetailResepScreenState extends State<DetailResepScreen> {
           ? normalized.split('\n')
           : normalized.split(',');
       final list = parts
-          .map((e) => e.replaceFirst(RegExp(r'^[\-\*\•\d\.\)\s]+'), '').trim())
+          .map((e) => e.replaceFirst(_listPrefixRegex, '').trim())
           .where((e) => e.isNotEmpty)
           .toList();
       return list.isNotEmpty ? list : fallback;
