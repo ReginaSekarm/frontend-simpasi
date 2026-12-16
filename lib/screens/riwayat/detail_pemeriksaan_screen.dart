@@ -616,6 +616,7 @@ class DetailPemeriksaanScreen extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+<<<<<<< HEAD
           Expanded(child: _buildKondisiField('Kondisi Balita', _val(status))),
           Expanded(
             child: _buildKondisiField(
@@ -623,6 +624,9 @@ class DetailPemeriksaanScreen extends StatelessWidget {
               _val(pemeriksaanBerikutnya),
             ),
           ),
+=======
+          Expanded(child: _buildKondisiField('Kondisi Balita', status)),
+>>>>>>> nilam
         ],
       ),
     );
