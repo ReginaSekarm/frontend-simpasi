@@ -530,7 +530,7 @@ class DetailPemeriksaanScreen extends StatelessWidget {
   }
 
   // ================= BAHAN CHIPS =================
-  Widget _buildBahanChips(BuildContext context) {
+ Widget _buildBahanChips(BuildContext context) {
     final bahan = _resolvedBahan;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -541,24 +541,30 @@ class DetailPemeriksaanScreen extends StatelessWidget {
           return GestureDetector(
             onTap: () => _openMenuWithIngredients(context, [b]),
             child: Container(
-              width: 82.45,
+              constraints: const BoxConstraints(minWidth: 82.45),
               height: 31.51,
-              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
                 color: chipBg,
                 border: Border.all(color: primaryRed, width: 0.5),
                 borderRadius: BorderRadius.circular(31.5),
               ),
-              child: Text(
-                b,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(
-                  fontSize: 12.6,
-                  fontWeight: FontWeight.w600,
-                  color: textBlack,
-                  height: 15 / 12.6,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    b,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 12.6,
+                      fontWeight: FontWeight.w600,
+                      color: textBlack,
+                      height: 15 / 12.6,
+                    ),
+                  ),
+                ],
               ),
             ),
           );
