@@ -87,18 +87,18 @@ class RiwayatItem {
     required this.catatan,
     required this.status,
     this.catatanLengkap,
-    this.beratBadan = '7.2',
-    this.tinggiBadan = '66',
-    this.lingkarKepala = '43',
-    this.lila = '11.4',
-    this.pemeriksaanBerikutnya = '12/10/2026',
-    this.namaBalita = 'Kentoz Albaiq',
-    this.usiaBalita = '10 Bulan',
-    this.jenisKelamin = 'Laki-laki',
-    this.namaOrangTua = 'Ajeng Febria',
-    this.tempatTglLahir = 'Denpasar, 01/12/2025',
-    this.emailOrangTua = 'AjengFebria01@gmail.com',
-    this.bahanRekomendasi = const ['Ayam', 'Telur', 'Sayuran', 'Buah'],
+    this.beratBadan = '-',
+    this.tinggiBadan = '-',
+    this.lingkarKepala = '-',
+    this.lila = '-',
+    this.pemeriksaanBerikutnya = '-',
+    this.namaBalita = '',
+    this.usiaBalita = '',
+    this.jenisKelamin = '',
+    this.namaOrangTua = '',
+    this.tempatTglLahir = '',
+    this.emailOrangTua = '',
+    this.bahanRekomendasi = const [],
   });
 }
 
@@ -239,7 +239,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
   }
 
   String _formatTanggalPendek(DateTime? dt) {
-    if (dt == null) return '12/10/2026';
+    if (dt == null) return '-';
     final d = dt.day.toString().padLeft(2, '0');
     final m = dt.month.toString().padLeft(2, '0');
     return '$d/$m/${dt.year}';
@@ -255,6 +255,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
     return fallback;
   }
 
+  // Bahan rekomendasi kader. Kosong jika kader belum mengisi (tanpa dummy).
   List<String> _parseBahanRekomendasi(dynamic raw) {
     if (raw is List) {
       final list = raw
@@ -270,7 +271,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
           .toList();
       if (list.isNotEmpty) return list;
     }
-    return const ['Ayam', 'Telur', 'Sayuran', 'Buah'];
+    return const <String>[];
   }
 
   // Hitung umur dari tanggal lahir, hasilnya sama seperti di Home ("10 Bulan" / "1 Tahun")
@@ -329,7 +330,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
     if (lower == 'p' || lower == 'perempuan' || lower == 'female' || lower == 'f') {
       return 'Perempuan';
     }
-    return raw.isNotEmpty ? raw : 'Laki-laki';
+    return raw.trim();
   }
 
   // Ambil list dari berbagai kemungkinan bentuk response backend
@@ -687,10 +688,10 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
                 map['date'] ??
                 map['created_at'],
           );
-          final tglHari = dt != null ? dt.day.toString() : '12';
+          final tglHari = dt != null ? dt.day.toString() : '-';
           final tglBulan = dt != null
               ? _bulanPendek[(dt.month - 1).clamp(0, 11)]
-              : 'Sep';
+              : '';
 
           final ageMonthsRaw = _strVal(
             map,
@@ -701,7 +702,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
               ? (ageMonthsRaw.toLowerCase().contains('bulan')
                   ? ageMonthsRaw
                   : '$ageMonthsRaw Bulan')
-              : (matchedBaby?.umur ?? '10 Bulan');
+              : (matchedBaby?.umur ?? '');
 
           final judul = _strVal(
             map,
@@ -740,12 +741,12 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
           final berat = _strVal(
             map,
             ['weight_kg', 'weightKg', 'weight', 'berat_badan'],
-            '7.2',
+            '-',
           );
           final tinggi = _strVal(
             map,
             ['height_cm', 'heightCm', 'height', 'tinggi_badan'],
-            '66',
+            '-',
           );
           final lingkarKepala = _strVal(
             map,
@@ -754,12 +755,12 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
               'headCircumferenceCm',
               'lingkar_kepala',
             ],
-            '43',
+            '-',
           );
           final lila = _strVal(
             map,
             ['lila_cm', 'lilaCm', 'lila', 'arm_circumference_cm'],
-            '11.4',
+            '-',
           );
 
           final nextDateStr = _strVal(
@@ -774,33 +775,30 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
               ? nextDateStr
               : (nextDateParsed != null
                   ? _formatTanggalPendek(nextDateParsed)
-                  : '12/10/2026');
+                  : '-');
 
+          // ===== Identitas balita & orang tua (dari data yang didaftarkan) =====
           final namaBalita = _strVal(
             map,
             ['baby_name', 'babyName', 'full_name'],
-            matchedBaby?.nama ?? 'Kentoz Albaiq',
+            matchedBaby?.nama ?? '',
           );
           final jenisKelamin = _formatGender(
             _strVal(
               map,
               ['baby_gender', 'babyGender', 'gender'],
-              matchedBaby?.gender ?? 'Laki-laki',
+              matchedBaby?.gender ?? '',
             ),
           );
           final namaOrangTua = _strVal(
             map,
             ['parent_name', 'parentName'],
-            matchedBaby?.parentName.isNotEmpty == true
-                ? matchedBaby!.parentName
-                : 'Ajeng Febria',
+            matchedBaby?.parentName ?? '',
           );
           final emailOrangTua = _strVal(
             map,
             ['parent_email', 'parentEmail'],
-            matchedBaby?.parentEmail.isNotEmpty == true
-                ? matchedBaby!.parentEmail
-                : 'AjengFebria01@gmail.com',
+            matchedBaby?.parentEmail ?? '',
           );
 
           final birthPlace = _strVal(
@@ -816,12 +814,9 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
           final tempatTglLahir =
               (birthPlace.isNotEmpty && birthDate.isNotEmpty)
                   ? '$birthPlace, $birthDate'
-                  : (birthPlace.isNotEmpty
-                      ? birthPlace
-                      : (birthDate.isNotEmpty
-                          ? birthDate
-                          : 'Denpasar, 01/12/2025'));
+                  : (birthPlace.isNotEmpty ? birthPlace : birthDate);
 
+          // ===== Bahan makanan yang direkomendasikan kader =====
           final bahanRekomendasi = _parseBahanRekomendasi(
             map['recommended_food'] ?? map['recommendedFood'],
           );
@@ -1592,6 +1587,15 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
                 lila: item.lila,
                 catatan: item.catatanLengkap ?? '-',
                 pemeriksaanBerikutnya: item.pemeriksaanBerikutnya,
+                // Data balita & orang tua yang didaftarkan
+                namaBalita: item.namaBalita,
+                usiaBalita: item.usiaBalita,
+                jenisKelamin: item.jenisKelamin,
+                namaOrangTua: item.namaOrangTua,
+                tempatTglLahir: item.tempatTglLahir,
+                emailOrangTua: item.emailOrangTua,
+                // Bahan yang direkomendasikan kader
+                bahanRekomendasi: item.bahanRekomendasi,
               ),
             ),
           );
