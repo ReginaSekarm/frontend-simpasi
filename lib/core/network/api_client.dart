@@ -5,8 +5,12 @@ import 'api_exception.dart';
 class ApiClient {
   ApiClient._();
 
-  static const baseUrl =
-      String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:5000/api');
+  // Default ke backend di Vercel. Untuk tes dengan BE lokal, override lewat:
+  // flutter run --dart-define=API_URL=http://10.0.2.2:5000/api
+  static const baseUrl = String.fromEnvironment(
+    'API_URL',
+    defaultValue: 'https://backend-simpasi-eta.vercel.app/api',
+  );
 
   static const _storage = FlutterSecureStorage();
   static const _tokenKey = 'simpasi_token';

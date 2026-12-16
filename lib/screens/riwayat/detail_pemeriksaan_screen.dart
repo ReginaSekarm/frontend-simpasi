@@ -33,12 +33,16 @@ class DetailPemeriksaanScreen extends StatelessWidget {
   final String lila;
   final String catatan;
   final String pemeriksaanBerikutnya;
+
+  // Data balita & orang tua (dari data yang didaftarkan)
   final String namaBalita;
   final String usiaBalita;
   final String jenisKelamin;
   final String namaOrangTua;
   final String tempatTglLahir;
   final String emailOrangTua;
+
+  // Bahan makanan yang direkomendasikan kader
   final List<String> bahanRekomendasi;
 
   const DetailPemeriksaanScreen({
@@ -53,25 +57,36 @@ class DetailPemeriksaanScreen extends StatelessWidget {
     required this.lila,
     required this.catatan,
     required this.pemeriksaanBerikutnya,
-    this.namaBalita = 'Kentoz Albaiq',
-    this.usiaBalita = '10 Bulan',
-    this.jenisKelamin = 'Laki-laki',
-    this.namaOrangTua = 'Ajeng Febria',
-    this.tempatTglLahir = 'Denpasar, 01/12/2025',
-    this.emailOrangTua = 'AjengFebria01@gmail.com',
-    this.bahanRekomendasi = const ['Ayam', 'Telur', 'Sayuran', 'Buah'],
+    required this.namaBalita,
+    required this.usiaBalita,
+    required this.jenisKelamin,
+    required this.namaOrangTua,
+    required this.tempatTglLahir,
+    required this.emailOrangTua,
+    required this.bahanRekomendasi,
   });
 
+  /// Helper: ubah string "Ayam, Telur, Bayam" (dari database/form kader)
+  /// menjadi List<String>.
+  static List<String> parseBahan(String? raw) {
+    if (raw == null) return const [];
+    return raw
+        .split(RegExp(r'[,;\n]'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+
   // Warna dari Figma
-  static const Color primaryRed  = Color(0xFFD45060);
-  static const Color bgCream     = Color(0xFFFCEBD5);
+  static const Color primaryRed = Color(0xFFD45060);
+  static const Color bgCream = Color(0xFFFCEBD5);
   static const Color bgSoftCream = Color(0xFFF7F3EC);
-  static const Color chipBg      = Color(0x80F88B92);
-  static const Color textBlack   = Color(0xFF000000);
-  static const Color textGrey    = Color(0xFF8F8F8F);
-  static const Color textDarkDate= Color(0xFF4B5563);
-  static const Color statusRed   = Color(0xFFD45060);
-  static const Color statusOrange= Color(0xFFF1A038);
+  static const Color chipBg = Color(0x80F88B92);
+  static const Color textBlack = Color(0xFF000000);
+  static const Color textGrey = Color(0xFF8F8F8F);
+  static const Color textDarkDate = Color(0xFF4B5563);
+  static const Color statusRed = Color(0xFFD45060);
+  static const Color statusOrange = Color(0xFFF1A038);
   static const Color statusGreen = Color(0xFF76C457);
 
   Color _statusColor(String s) {
@@ -85,14 +100,18 @@ class DetailPemeriksaanScreen extends StatelessWidget {
     }
   }
 
+  /// Jika data kosong, tampilkan "-"
+  String _val(String? v) {
+    final t = (v ?? '').trim();
+    return t.isEmpty ? '-' : t;
+  }
+
+  /// Bahan rekomendasi kader (dibersihkan, tanpa fallback dummy)
   List<String> get _resolvedBahan {
-    final cleaned = bahanRekomendasi
+    return bahanRekomendasi
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
-    return cleaned.isNotEmpty
-        ? cleaned
-        : const ['Ayam', 'Telur', 'Sayuran', 'Buah'];
   }
 
   void _openMenuWithIngredients(BuildContext context, List<String> ingredients) {
@@ -108,6 +127,8 @@ class DetailPemeriksaanScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bahan = _resolvedBahan;
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: SizedBox.expand(
@@ -140,39 +161,43 @@ class DetailPemeriksaanScreen extends StatelessWidget {
 
                   _buildSectionTitle('BAHAN MAKANAN YANG DIREKOMENDASIKAN'),
                   const SizedBox(height: 22),
-                  _buildBahanChips(context),
-                  const SizedBox(height: 10),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: GestureDetector(
-                        onTap: () =>
-                            _openMenuWithIngredients(context, _resolvedBahan),
-                        behavior: HitTestBehavior.opaque,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Lihat resep MPASI sesuai rekomendasi',
-                              style: GoogleFonts.inter(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFFE38621),
-                                height: 12 / 10,
+                  if (bahan.isEmpty)
+                    _buildBahanKosong()
+                  else ...[
+                    _buildBahanChips(context, bahan),
+                    const SizedBox(height: 10),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: GestureDetector(
+                          onTap: () =>
+                              _openMenuWithIngredients(context, bahan),
+                          behavior: HitTestBehavior.opaque,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Lihat resep MPASI sesuai rekomendasi',
+                                style: GoogleFonts.inter(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFFE38621),
+                                  height: 12 / 10,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.arrow_forward,
-                              size: 12,
-                              color: Color(0xFFE38621),
-                            ),
-                          ],
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.arrow_forward,
+                                size: 12,
+                                color: Color(0xFFE38621),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
 
                   const SizedBox(height: 28),
 
@@ -396,22 +421,24 @@ class DetailPemeriksaanScreen extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: _buildField('Nama Lengkap', namaBalita)),
-              Expanded(child: _buildField('Usia', usiaBalita)),
+              Expanded(child: _buildField('Nama Lengkap', _val(namaBalita))),
+              Expanded(child: _buildField('Usia', _val(usiaBalita))),
             ],
           ),
           const SizedBox(height: 14),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: _buildField('Jenis Kelamin', jenisKelamin)),
-              Expanded(child: _buildField('Nama Orang Tua', namaOrangTua)),
+              Expanded(
+                  child: _buildField('Jenis Kelamin', _val(jenisKelamin))),
+              Expanded(
+                  child: _buildField('Nama Orang Tua', _val(namaOrangTua))),
             ],
           ),
           const SizedBox(height: 14),
-          _buildField('Tempat & Tgl Lahir', tempatTglLahir),
+          _buildField('Tempat & Tgl Lahir', _val(tempatTglLahir)),
           const SizedBox(height: 14),
-          _buildField('Email', emailOrangTua),
+          _buildField('Email', _val(emailOrangTua)),
         ],
       ),
     );
@@ -517,7 +544,7 @@ class DetailPemeriksaanScreen extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
         ),
         child: Text(
-          'Catatan: $catatan',
+          'Catatan: ${_val(catatan)}',
           style: GoogleFonts.inter(
             fontSize: 12,
             fontWeight: FontWeight.w700,
@@ -530,8 +557,7 @@ class DetailPemeriksaanScreen extends StatelessWidget {
   }
 
   // ================= BAHAN CHIPS =================
-  Widget _buildBahanChips(BuildContext context) {
-    final bahan = _resolvedBahan;
+  Widget _buildBahanChips(BuildContext context, List<String> bahan) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Wrap(
@@ -541,8 +567,9 @@ class DetailPemeriksaanScreen extends StatelessWidget {
           return GestureDetector(
             onTap: () => _openMenuWithIngredients(context, [b]),
             child: Container(
-              width: 82.45,
+              constraints: const BoxConstraints(minWidth: 82.45),
               height: 31.51,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: chipBg,
@@ -567,6 +594,21 @@ class DetailPemeriksaanScreen extends StatelessWidget {
     );
   }
 
+  Widget _buildBahanKosong() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Text(
+        'Belum ada rekomendasi dari kader',
+        style: GoogleFonts.inter(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: textGrey,
+          height: 15 / 12,
+        ),
+      ),
+    );
+  }
+
   // ================= KONDISI & TINDAK LANJUT =================
   Widget _buildKondisiRow() {
     return Padding(
@@ -574,11 +616,11 @@ class DetailPemeriksaanScreen extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: _buildKondisiField('Kondisi Balita', status)),
+          Expanded(child: _buildKondisiField('Kondisi Balita', _val(status))),
           Expanded(
             child: _buildKondisiField(
               'Pemeriksaan Berikutnya',
-              pemeriksaanBerikutnya,
+              _val(pemeriksaanBerikutnya),
             ),
           ),
         ],
