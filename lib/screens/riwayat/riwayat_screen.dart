@@ -1241,7 +1241,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
             ),
             child: Center(
               child: SvgPicture.asset(
-                'assets/images/riwayat-ai.svg',
+                'assets/images/riwayat-Ai.svg',
                 width: context.w(62),
                 height: context.w(62),
                 colorFilter: const ColorFilter.mode(
