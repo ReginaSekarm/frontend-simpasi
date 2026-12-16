@@ -176,7 +176,7 @@ class DetailPemeriksaanScreen extends StatelessWidget {
 
                   const SizedBox(height: 28),
 
-                  _buildSectionTitle('KONDISI & TINDAK LANJUT'),
+                  _buildSectionTitle('KONDISI'),
                   const SizedBox(height: 22),
                   _buildKondisiRow(),
 
@@ -567,18 +567,13 @@ class DetailPemeriksaanScreen extends StatelessWidget {
     );
   }
 
-  // ================= KONDISI & TINDAK LANJUT =================
+  // ================= KONDISI =================
   Widget _buildKondisiRow() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: _buildKondisiField('Kondisi Balita', status)),
-        ],
-      ),
-    );
-  }
+  return Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 20),
+    child: _buildKondisiField('Kondisi Balita', status),
+  );
+}
 
   Widget _buildKondisiField(String label, String value) {
     return Column(
